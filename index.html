@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>JAPANESE  TRANSLATOR</title>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect, useMemo } = React;
+
+// VSCodeの構文エラー（'}' expected）を回避するため、CSSを外側に定義します
+const GLOBAL_STYLES = `
+  textarea::placeholder { font-style: italic; }
+  ::-webkit-scrollbar { width: 5px; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 10px; }
+  ::selection { background: rgba(255, 255, 255, 0.2); color: #fff; }
+`;
+
+const App = () => {
+  const [inputText, setInputText] = useState('');
+  const [outputText, setOutputText] = useState('');
+  const [mode, setMode] = useState('ja-to-sym'); // 'ja-to-sym' or 'sym-to-ja'
+  const [copied, setCopied] = useState(false);
+
+  // 文字対応表
+  const charMap = {
+    'あ': '∀', 'い': '・', 'う': 'ꓵ', 'え': '△', 'お': '𐔖',
+    'か': '⚺', 'き': '꜏', 'く': 'U❮', 'け': 'l◃', 'こ': 'ꡋ',
+    'さ': 'ꤛ', 'し': '⩦', 'す': ' 𐪍 ', 'せ': '⏦', 'そ': '𐌚',
+    'た': '⊥', 'ち': '†̣', 'つ': 'Ü', 'て': '▽̄', 'と': 'Φ',
+    'な': '𐔇', 'に': '・̱̅', 'ぬ': 'ꤡ', 'ね': 'Ⳮ', 'の': 'ꆾ',
+    'は': 'ㆲ', 'ひ': 'ꛚ', 'ふ': '⊃', 'へ': '△̄', 'ほ': 'ꆺ',
+    'ま': '𐅠', 'み': '⦀̇', 'む': '∠ᵤ', 'め': '꓀', 'も': '‡̣',
+    'や': '᚛', 'ゆ': '𖬨', 'よ': '⚲',
+    'ら': '˩', 'り': '⸝•⸜', 'る': '𖬛', 'れ': 'ꘫ', 'ろ': '⸝°⸜',
+    'わ': '⨇', 'を': '𐆁', 'ん': 'ꤷꥇ',
+    'が': '⚺.', 'ぎ': '꜏.', 'ぐ': 'U❮.', 'げ': 'l◃.', 'ご': 'ꡋ.',
+    'ざ': 'ꤛ.', 'じ': '⩦.', 'ず': ' 𐪍 .', 'ぜ': '⏦.', 'ぞ': '𐌚.',
+    'だ': '⊥.', 'ぢ': '†̣.', 'づ': 'Ü.', 'で': '▽̄.', 'ど': 'Φ.',
+    'ば': 'ㆲ.', 'び': 'ꛚ.', 'ぶ': '⊃.', 'べ': '△̄.', 'ぼ': 'ꆺ.',
+    'ぱ': 'ㆲ˳', 'ぴ': 'ꛚ˳', 'ぷ': '⊃˳', 'ぺ': '△̄˳', 'ぽ': 'ꆺ˳',
+    '！': '！', '？': '？', 'ー': '⥊',
+  };
+
+  const smallToLarge = {
+    'ぁ': 'あ', 'ぃ': 'い', 'ぅ': 'う', 'ぇ': 'え', 'ぉ': 'お',
+    'ゃ': 'や', 'ゅ': 'ゆ', 'ょ': 'よ', 'ゎ': 'わ',
+    'ァ': 'あ', 'ィ': 'い', 'ゥ': 'う', 'ェ': 'え', 'ォ': 'お',
+    'ャ': 'や', 'ュ': 'ゆ', 'ョ': 'よ', 'ヮ': 'わ',
+  };
+
+  // 逆変換用
+  const symToJaMap = useMemo(() => {
+    const map = {};
+    Object.entries(charMap).forEach(([ja, sym]) => {
+      map[sym] = ja;
+    });
+    map['ᵤ̈'] = 'っ';
+    return map;
+  }, [charMap]);
+
+  const sortedSymbols = useMemo(() => {
+    return Object.values(charMap).concat(['ᵤ̈']).sort((a, b) => b.length - a.length);
+  }, [charMap]);
+
+  const toHiragana = (str) => {
+    return str.replace(/[\u30a1-\u30f6]/g, (match) => {
+      const chr = match.charCodeAt(0) - 0x60;
+      return String.fromCharCode(chr);
+    });
+  };
+
+  const isSmallChar = (char) => {
+    return !!smallToLarge[char] || char === 'っ' || char === 'ッ';
+  };
+
+  const translateToJa = (text) => {
+    if (!text) return '';
+    const groups = text.split(/\s+/);
+    return groups.map(group => {
+      let result = '';
+      let remaining = group;
+      while (remaining.length > 0) {
+        let matched = false;
+        for (const sym of sortedSymbols) {
+          if (remaining.startsWith(sym)) {
+            result += symToJaMap[sym];
+            remaining = remaining.slice(sym.length);
+            matched = true;
+            break;
+          }
+        }
+        if (!matched) {
+          result += remaining[0];
+          remaining = remaining.slice(1);
+        }
+      }
+      return result;
+    }).join('');
+  };
+
+  const translateToSym = (text) => {
+    if (!text) return '';
+    const inputChars = text.split('');
+    let result = '';
+    for (let i = 0; i < inputChars.length; i++) {
+      const char = inputChars[i];
+      const nextChar = inputChars[i + 1];
+      let mappedChar = '';
+      if (char === 'っ' || char === 'ッ') {
+        mappedChar = 'ᵤ̈';
+      } else if (smallToLarge[char]) {
+        mappedChar = charMap[smallToLarge[char]] || char;
+      } else {
+        const hira = toHiragana(char);
+        mappedChar = charMap[hira] || char;
+      }
+      result += mappedChar;
+      if (nextChar && !isSmallChar(nextChar)) {
+        result += ' ';
+      }
+    }
+    return result;
+  };
+
+  useEffect(() => {
+    if (mode === 'ja-to-sym') {
+      setOutputText(translateToSym(inputText));
+    } else {
+      setOutputText(translateToJa(inputText));
+    }
+  }, [inputText, mode]);
+
+  const toggleMode = () => {
+    setMode(prev => prev === 'ja-to-sym' ? 'sym-to-ja' : 'ja-to-sym');
+    setInputText('');
+    setOutputText('');
+  };
+
+  const handleCopy = () => {
+    const textArea = document.createElement("textarea");
+    textArea.value = outputText;
+    document.body.appendChild(textArea);
+    textArea.select();
+    try {
+      document.execCommand('copy');
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (err) {
+      console.error('Copy failed', err);
+    }
+    document.body.removeChild(textArea);
+  };
+
+  return (
+    <div className="relative min-h-screen w-full overflow-hidden font-sans text-white" style={{backgroundImage: 'url(./ch.gif)', backgroundSize: 'cover', backgroundPosition: 'center'}}>
+      {/* Background Video Layer */}
+      <div className="absolute inset-0 -z-10 pointer-events-none" style={{backgroundColor: 'rgba(0,0,0,0.3)'}}></div>
+
+      <div className="flex min-h-screen flex-col items-center justify-center p-4 md:p-8">
+        {/* Main Interface Container */}
+        <div className="w-full max-w-4xl rounded-[3rem] bg-white/5 backdrop-blur-3xl border border-white/10 shadow-[0_30px_100px_rgba(0,0,0,0.5)] overflow-hidden">
+          
+          <header className="pt-10 pb-6 px-10 text-center border-b border-white/10 bg-white/5">
+            <h1 className="text-3xl md:text-4xl font-black tracking-[0.2em] bg-gradient-to-r from-blue-300 via-white to-purple-300 bg-clip-text text-transparent uppercase">
+              JAPANESE  TRANSLATOR
+            </h1>
+            <p className="mt-2 text-[9px] font-bold text-white/30 uppercase tracking-[0.5em]">System active • Secure cipher</p>
+          </header>
+
+          <main className="p-6 md:p-12 space-y-8">
+            {/* Input Panel */}
+            <div className="group space-y-3">
+              <div className="flex justify-between items-center px-4">
+                <span className="text-[10px] font-black text-blue-300 uppercase tracking-widest">
+                  {mode === 'ja-to-sym' ? 'Source: Japanese' : 'Source: Symbols'}
+                </span>
+              </div>
+              <textarea
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                placeholder={mode === 'ja-to-sym' ? "ひらがな・カタカナを入力..." : "変換先記号を貼り付け..."}
+                className="w-full h-36 bg-white/10 backdrop-blur-xl rounded-[2rem] p-6 text-xl md:text-2xl border border-white/10 focus:border-white/30 focus:bg-white/20 outline-none transition-all resize-none shadow-inner placeholder:text-white/20"
+              />
+            </div>
+
+            {/* Switch Control */}
+            <div className="flex justify-center -my-6 relative z-10">
+              <button 
+                onClick={toggleMode}
+                className="flex items-center gap-3 bg-white/10 hover:bg-white/20 backdrop-blur-2xl border border-white/20 rounded-2xl px-8 py-4 shadow-2xl transition-all active:scale-95"
+              >
+                <ArrowUpDown size={20} className="text-blue-200" />
+                <span className="text-xs font-black tracking-widest uppercase">Swap Mode</span>
+              </button>
+            </div>
+
+            {/* Output Panel */}
+            <div className="space-y-3">
+              <div className="flex justify-between items-center px-4">
+                <span className="text-[10px] font-black text-purple-300 uppercase tracking-widest">
+                  {mode === 'ja-to-sym' ? 'Result: Symbols' : 'Result: Japanese'}
+                </span>
+                {outputText && (
+                  <button
+                    onClick={handleCopy}
+                    className="flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/10 backdrop-blur-md transition-all text-[10px] font-bold"
+                  >
+                    {copied ? <Check size={14} className="text-green-400" /> : <Copy size={14} />}
+                    {copied ? 'COPIED' : 'COPY'}
+                  </button>
+                )}
+              </div>
+              <div className="w-full min-h-36 bg-black/40 backdrop-blur-2xl rounded-[2.5rem] p-8 text-2xl md:text-3xl font-medium leading-[1.6] break-all border border-white/5 shadow-2xl shadow-black/50 overflow-y-auto max-h-[40vh]">
+                {outputText || <span className="text-white/10 text-lg italic font-light">Waiting for input...</span>}
+              </div>
+            </div>
+          </main>
+
+          <footer className="py-6 px-12 bg-black/40 border-t border-white/5 flex justify-center opacity-30">
+            <span className="text-[8px] font-bold uppercase tracking-[0.4em]">Glass-Morphism Interactive Cipher v4.1</span>
+          </footer>
+        </div>
+      </div>
+
+      <style dangerouslySetInnerHTML={{ __html: GLOBAL_STYLES }} />
+    </div>
+  );
+};
+
+    // SVG icons (simple implementation without lucide-react)
+    const Copy = (props) => (
+      <svg width={props.size || 24} height={props.size || 24} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+    );
+    
+    const Check = (props) => (
+      <svg width={props.size || 24} height={props.size || 24} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+    );
+    
+    const ArrowUpDown = (props) => (
+      <svg width={props.size || 24} height={props.size || 24} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><polyline points="19 12 12 19 5 12"></polyline><polyline points="19 12 12 5 5 12"></polyline></svg>
+    );
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
