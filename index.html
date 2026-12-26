@@ -55,14 +55,18 @@
     };
     try { s.start(); } catch (_) { source = null; }
   }
-  function start() {
+  function start(fromGesture = false) {
     if (!canPlay() || !AC) return;
     try {
-      if (!ctx || ctx.state === 'closed') {
+      if (ctx && (ctx.state === 'closed' || (fromGesture === true && ctx.state === 'interrupted'))) {
+        stop();
+        const old = ctx; ctx = null; loading = null;
+        try { old.close().catch(() => {}); } catch (_) {}
+      }
+      if (!ctx) {
         ctx = new AC();
         const current = ctx;
-        bank = null;
-        loading = Promise.all(data.map(str => new Promise((resolve,reject) => {
+        loading = bank ? Promise.resolve(true) : Promise.all(data.map(str => new Promise((resolve,reject) => {
           const bytes = Uint8Array.from(atob(str), c => c.charCodeAt(0));
           current.decodeAudioData(bytes.buffer, resolve, reject);
         }))).then(buffers => { if (ctx === current) bank = buffers; return true; }).catch(() => false);
@@ -77,18 +81,22 @@
       }).catch(() => {});
     } catch (_) {}
   }
+  function releaseOutput() {
+    stop();
+    try { if (ctx?.state === 'running') ctx.suspend().catch(() => {}); } catch (_) {}
+  }
   function gesture(e) {
     if (e.target && e.target.closest && e.target.closest('[data-sound-toggle]')) return;
-    start();
+    start(e.isTrusted === true);
   }
   document.addEventListener('pointerup',gesture,{passive:true});
   document.addEventListener('touchend',gesture,{passive:true});
   document.addEventListener('click',gesture,{passive:true});
   document.addEventListener('keydown',gesture);
-  document.addEventListener('visibilitychange',()=>{ if (document.hidden) stop(); else start(); });
-  window.addEventListener('pagehide',()=>{ pageActive=false; stop(); });
+  document.addEventListener('visibilitychange',()=>{ if (document.hidden) releaseOutput(); else start(); });
+  window.addEventListener('pagehide',()=>{ pageActive=false; releaseOutput(); });
   window.addEventListener('pageshow',()=>{ pageActive=true; start(); });
-  window.typingSfx = {setEnabled(value) { enabled=!!value; if (enabled) start(); else stop(); }};
+  window.typingSfx = {setEnabled(value) { enabled=!!value; if (enabled) start(navigator.userActivation?.isActive === true); else stop(); }};
   start();
 })();
 </script>
